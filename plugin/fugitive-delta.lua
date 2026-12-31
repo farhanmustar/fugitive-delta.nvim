@@ -5,11 +5,14 @@ vim.g.loaded_fugitive_delta = 1
 
 local DELTA_EXE = 1
 local DIFF_HI_EXE = 2
-vim.g.exe_fugitive_delta = 0
-if vim.fn.executable("delta") == 1 then
-  vim.g.exe_fugitive_delta = DELTA_EXE
-elseif vim.fn.executable("diff-highlight") == 1 then
-  vim.g.exe_fugitive_delta = DIFF_HI_EXE
+-- auto detect only when not set by user.
+if vim.g.exe_fugitive_delta == nil then
+  vim.g.exe_fugitive_delta = 0
+  if vim.fn.executable("delta") == 1 then
+    vim.g.exe_fugitive_delta = DELTA_EXE
+  elseif vim.fn.executable("diff-highlight") == 1 then
+    vim.g.exe_fugitive_delta = DIFF_HI_EXE
+  end
 end
 
 if vim.g.exe_fugitive_delta == 0 then
