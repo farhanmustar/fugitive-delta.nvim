@@ -27,6 +27,7 @@
 ```vim
 highlight link FugitiveDeltaText DiffText
 ```
+* Highlights are refreshed when the buffer is modified (on leaving insert mode) or reloaded with `:e`.
 * Demo below showing 'changed' is highlighted using `FugitiveDeltaText` highlight group.
 
 [![Fugitive Delta Demo](https://github.com/farhanmustar/fugitive-delta.nvim/wiki/youtube.png)](https://www.youtube.com/watch?v=bLg0WqNUX5Y "Fugitive Delta Demo")

@@ -50,18 +50,21 @@ M.get_highlight = function (buf)
   end
 end
 
-M.filetype_cb = function ()
-  -- initial setup
-  if vim.b.fugitive_delta ~= nil then
-    return
-  end
-  vim.b.fugitive_delta = 1
-
-  local buf = vim.fn.bufnr("%")
+-- (re)run the highlight logic on the whole buffer, dropping any previous result.
+M.refresh = function (buf)
+  vim.api.nvim_buf_clear_namespace(buf, hi_ns, 0, -1)
   M.fugitive_delta_lines[buf] = {}
   local output_lines, offset = M.get_highlight(buf)
-  vim.b.fugitive_delta_output = output_lines
-  vim.b.fugitive_delta_output_offset = offset
+  vim.b[buf].fugitive_delta = 1
+  vim.b[buf].fugitive_delta_tick = vim.api.nvim_buf_get_changedtick(buf)
+  vim.b[buf].fugitive_delta_output = output_lines
+  vim.b[buf].fugitive_delta_output_offset = offset
+
+  for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+    vim.b[buf].fugitive_delta_start = nil
+    vim.b[buf].fugitive_delta_end = nil
+    vim.api.nvim_win_call(win, M.move_cb)
+  end
 end
 
 M.move_cb = function ()
@@ -91,12 +94,14 @@ function M.get_hi_group(ansi)
 end
 
 M.highlight_visible = function (buf, line_start, line_end)
+  local output = vim.b[buf].fugitive_delta_output
   for i = line_start, line_end do
     if M.fugitive_delta_lines[buf][i] then
       goto continue
     end
     M.fugitive_delta_lines[buf][i] = true
-    local l = vim.b.fugitive_delta_output[i]
+    -- output can be shorter than the buffer when the diff is malformed (e.g. mid edit).
+    local l = output[i] or ""
     local _, hi_list = M.highlight_line(l)
     for _, v in ipairs(hi_list) do
       local prefix, col_s, col_e = v[1], v[2], v[3]
@@ -151,51 +156,32 @@ end
 
 vim.api.nvim_create_autocmd("FileType", {
   pattern = "git,gvgit,diff",
-  callback = M.filetype_cb,
+  callback = function(args)
+    -- also triggered by :e, so always refresh.
+    M.refresh(args.buf)
+  end,
   group = fugitive_delta_group,
 })
 
--- fugitive summary buffer modification
-M.summary_cb = function ()
-  if vim.b.fugitive_delta ~= nil then
-    return
-  end
-  vim.b.fugitive_delta = 1
-  local buf = vim.fn.bufnr("%")
-  local fugitive_delta_summary_buf_group =
-    vim.api.nvim_create_augroup("fugitive_delta_summary_buf_group", { clear = false })
-  vim.api.nvim_clear_autocmds({ buffer = buf, group = fugitive_delta_summary_buf_group })
-  vim.api.nvim_create_autocmd("TextChanged", {
-    buffer = buf,
-    callback = M.summary_updated_cb,
-    group = fugitive_delta_summary_buf_group,
-  })
-  vim.api.nvim_create_autocmd({"BufDelete", "BufUnload"}, {
-    buffer = buf,
-    callback = function()
-      vim.api.nvim_clear_autocmds({ buffer = buf, group = fugitive_delta_summary_buf_group })
-    end,
-    group = fugitive_delta_summary_buf_group,
-  })
-  M.summary_updated_cb()
-end
-
+-- fugitive summary buffer, triggered on every (re)load.
 vim.api.nvim_create_autocmd("User", {
   pattern = "FugitiveIndex",
-  callback = M.summary_cb,
+  callback = function()
+    M.refresh(vim.api.nvim_get_current_buf())
+  end,
   group = fugitive_delta_group,
 })
 
-M.summary_updated_cb = function ()
-  local buf = vim.fn.bufnr("%")
-  M.fugitive_delta_lines[buf] = {}
-  vim.b.fugitive_delta_start = nil
-  vim.b.fugitive_delta_end = nil
-  local output_lines, offset = M.get_highlight(buf)
-  vim.b.fugitive_delta_output = output_lines
-  vim.b.fugitive_delta_output_offset = offset
-  M.move_cb()
-end
+-- refresh when the buffer content is modified.
+vim.api.nvim_create_autocmd({"TextChanged", "InsertLeave"}, {
+  group = fugitive_delta_group,
+  callback = function(args)
+    local b = vim.b[args.buf]
+    if b.fugitive_delta ~= nil and b.fugitive_delta_tick ~= vim.api.nvim_buf_get_changedtick(args.buf) then
+      M.refresh(args.buf)
+    end
+  end,
+})
 
 vim.api.nvim_create_autocmd({"BufWinEnter", "WinScrolled"}, {
   group = fugitive_delta_group,
